@@ -16,13 +16,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Extract nested source archives and locate Android project
         id: project
         shell: bash
@@ -36,7 +34,6 @@ jobs:
               unzip -oq "$archive" -d "$destination"
             fi
           done < <(find source -type f -name '*.zip' -print0)
-
           PROJECT_FILE="$(find source -type f -path '*AZTEK-Browser-animated-toolbar.unpacked/settings.gradle.kts' -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
             PROJECT_FILE="$(find source -type f -name settings.gradle.kts -print -quit)"
@@ -49,7 +46,6 @@ jobs:
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project directory: $PROJECT_DIR"
-
           if [ -f "$PROJECT_DIR/gradlew" ]; then
             chmod +x "$PROJECT_DIR/gradlew"
             echo "USE_WRAPPER=true" >> "$GITHUB_ENV"
@@ -58,36 +54,38 @@ jobs:
             echo "USE_WRAPPER=false" >> "$GITHUB_ENV"
             echo "gradle-version=8.9" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Fix Kotlin compile errors in toolbar source
+      - name: Patch Kotlin compile errors
         working-directory: ${{ env.PROJECT_DIR }}
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("app/src/main/java/com/azktek/browser/MainActivity.kt")
           s = p.read_text()
-          old_click = "searchGlow.setOnClickListener { animateTap(this); showSearchOverlay() }"
-          new_click = "searchGlow.setOnClickListener { animateTap(searchGlow); showSearchOverlay() }"
-          if old_click not in s:
-              raise SystemExit("Expected searchGlow click-handler source was not found; refusing an unsafe patch.")
-          s = s.replace(old_click, new_click, 1)
-
-          old_draw = "override fun onDraw(canvas) {"
-          new_draw = "override fun onDraw(canvas: android.graphics.Canvas) {"
-          if old_draw not in s:
-              raise SystemExit("Expected custom toolbar onDraw method was not found; refusing an unsafe patch.")
-          s = s.replace(old_draw, new_draw, 1)
-          p.write_text(s)
-          print("Patched searchGlow click target and typed Canvas parameter.")
+          lines = s.splitlines()
+          click_fixed = False
+          draw_fixed = False
+          for i, line in enumerate(lines):
+              if "searchGlow.setOnClickListener" in line and "showSearchOverlay" in line:
+                  print(f"Found search click handler at line {i+1}: {line.strip()}")
+                  lines[i] = line.replace("animateTap(this)", "animateTap(searchGlow)")
+                  click_fixed = True
+              if re.search(r"override\\s+fun\\s+onDraw\\s*\\(\\s*canvas\\s*\\)", line):
+                  print(f"Found onDraw declaration at line {i+1}: {line.strip()}")
+                  lines[i] = re.sub(r"onDraw\\s*\\(\\s*canvas\\s*\\)", "onDraw(canvas: android.graphics.Canvas)", line)
+                  draw_fixed = True
+          if not click_fixed or not draw_fixed:
+              print("\\n".join(f"{i+1}: {line}" for i,line in enumerate(lines) if "searchGlow" in line or "onDraw" in line))
+              raise SystemExit(f"Patch target missing: click={click_fixed}, onDraw={draw_fixed}")
+          p.write_text("\\n".join(lines) + "\\n")
+          print("Both Kotlin compile fixes applied.")
           PY
-
       - name: Set up Gradle
         if: env.USE_WRAPPER != 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ steps.project.outputs.gradle-version }}
-
       - name: Build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
         shell: bash
@@ -97,7 +95,6 @@ jobs:
           else
             gradle assembleDebug --stacktrace
           fi
-
       - name: Publish APK
         uses: actions/upload-artifact@v4
         with:
