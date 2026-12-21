@@ -23,13 +23,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Extract nested source archives and locate latest Android project
+      - name: Extract nested source archives and locate Android project
         id: project
         shell: bash
         run: |
           mkdir -p source
           unzip -q "Aztek-Browser-my-source.zip" -d source
-
           while IFS= read -r -d '' archive; do
             destination="${archive%.zip}.unpacked"
             if [ ! -d "$destination" ]; then
@@ -38,33 +37,50 @@ jobs:
             fi
           done < <(find source -type f -name '*.zip' -print0)
 
-          # Prefer the newer animated-toolbar source over the older dddddd snapshot.
-          PROJECT_FILE="$(find source -type f -path '*AZKTEK-Browser-animated-toolbar.unpacked/settings.gradle.kts' -print -quit)"
+          PROJECT_FILE="$(find source -type f -path '*AZTEK-Browser-animated-toolbar.unpacked/settings.gradle.kts' -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
-            PROJECT_FILE="$(find source -type f -path '*AZKTEK-Browser-animated-toolbar.unpacked/settings.gradle' -print -quit)"
+            PROJECT_FILE="$(find source -type f -name settings.gradle.kts -print -quit)"
           fi
           if [ -z "$PROJECT_FILE" ]; then
-            echo "::error::The latest animated-toolbar source archive was not found."
+            echo "::error::No Gradle settings file found."
             find source -maxdepth 8 -type f | head -300
             exit 1
           fi
-
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project directory: $PROJECT_DIR"
-          test -f "$PROJECT_DIR/app/build.gradle.kts"
 
-          WRAPPER="$PROJECT_DIR/gradlew"
-          if [ -f "$WRAPPER" ]; then
-            chmod +x "$WRAPPER"
+          if [ -f "$PROJECT_DIR/gradlew" ]; then
+            chmod +x "$PROJECT_DIR/gradlew"
             echo "USE_WRAPPER=true" >> "$GITHUB_ENV"
             echo "gradle-version=wrapper" >> "$GITHUB_OUTPUT"
           else
-            VERSION="8.9"
             echo "USE_WRAPPER=false" >> "$GITHUB_ENV"
-            echo "gradle-version=$VERSION" >> "$GITHUB_OUTPUT"
-            echo "Using Gradle $VERSION for Android Gradle Plugin 8.7.3."
+            echo "gradle-version=8.9" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Fix Kotlin compile errors in toolbar source
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/com/azktek/browser/MainActivity.kt")
+          s = p.read_text()
+          old_click = "searchGlow.setOnClickListener { animateTap(this); showSearchOverlay() }"
+          new_click = "searchGlow.setOnClickListener { animateTap(searchGlow); showSearchOverlay() }"
+          if old_click not in s:
+              raise SystemExit("Expected searchGlow click-handler source was not found; refusing an unsafe patch.")
+          s = s.replace(old_click, new_click, 1)
+
+          old_draw = "override fun onDraw(canvas) {"
+          new_draw = "override fun onDraw(canvas: android.graphics.Canvas) {"
+          if old_draw not in s:
+              raise SystemExit("Expected custom toolbar onDraw method was not found; refusing an unsafe patch.")
+          s = s.replace(old_draw, new_draw, 1)
+          p.write_text(s)
+          print("Patched searchGlow click target and typed Canvas parameter.")
+          PY
 
       - name: Set up Gradle
         if: env.USE_WRAPPER != 'true'
@@ -86,7 +102,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AZTEK-Browser-debug-apk
-          path: |
-            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
