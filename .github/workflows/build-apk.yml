@@ -30,33 +30,33 @@ jobs:
           mkdir -p source
           unzip -q "Aztek-Browser-my-source.zip" -d source
 
-          # The uploaded package contains a second ZIP with the actual Android project.
-          for archive in $(find source -type f -name '*.zip' -print); do
+          # Unpack the source archives shipped inside the uploaded bundle.
+          while IFS= read -r -d '' archive; do
             destination="${archive%.zip}.unpacked"
             if [ ! -d "$destination" ]; then
-              echo "Extracting nested archive: $archive"
               mkdir -p "$destination"
               unzip -oq "$archive" -d "$destination"
             fi
-          done
+          done < <(find source -type f -name '*.zip' -print0)
 
-          echo "Extracted project files:"
-          find source -maxdepth 7 -type f | head -300
-
-          PROJECT_FILE="$(find source -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print -quit)"
+          # Prefer the dddddd source package; fall back to any Gradle Android project.
+          PROJECT_FILE="$(find source -type f -path '*AZKTEK-Browser-dddddd.unpacked*/settings.gradle.kts' -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
-            PROJECT_FILE="$(find source -type f \\( -name build.gradle -o -name build.gradle.kts \\) -print -quit)"
+            PROJECT_FILE="$(find source -type f -name settings.gradle.kts -print -quit)"
           fi
           if [ -z "$PROJECT_FILE" ]; then
-            echo "::error::No Gradle project found after extracting the nested source ZIP."
-            echo "ZIP files found:"
-            find source -type f -name '*.zip' -print
+            PROJECT_FILE="$(find source -type f -name settings.gradle -print -quit)"
+          fi
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::No Gradle settings file found in extracted source."
+            find source -maxdepth 8 -type f | head -300
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project directory: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
 
           WRAPPER="$PROJECT_DIR/gradlew"
           if [ -f "$WRAPPER" ]; then
@@ -64,8 +64,8 @@ jobs:
             echo "USE_WRAPPER=true" >> "$GITHUB_ENV"
             echo "gradle-version=wrapper" >> "$GITHUB_OUTPUT"
           else
-            PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
             VERSION=""
+            PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
             if [ -f "$PROPERTIES" ]; then
               VERSION="$(sed -nE 's#.*gradle-([0-9][^/-]*)-(all|bin)\\.zip.*#\\1#p' "$PROPERTIES" | head -1)"
             fi
