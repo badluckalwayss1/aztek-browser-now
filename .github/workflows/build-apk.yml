@@ -75,6 +75,29 @@ jobs:
           p.write_text(s)
           print("Safe Kotlin fixes applied where needed; already-correct source is unchanged.")
           PY
+      - name: Apply colorful recent-tabs header from the uploaded source
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/com/azktek/browser/MainActivity.kt")
+          s = p.read_text()
+          replacements = [
+              ("blend(accent, cardBackground, 0.24f)", "blend(accent, Color.WHITE, 0.04f)"),
+              ("blend(accent, cardBackground, 0.43f)", "blend(accent, Color.BLACK, 0.20f)"),
+              ("setTextColor(primaryText)", "setTextColor(Color.WHITE)"),
+              ("Color.rgb(58, 59, 72)", "Color.WHITE"),
+              ("rounded(blend(accent, cardBackground, 0.70f), 20)", "rounded(blend(accent, Color.BLACK, 0.30f), 20)"),
+          ]
+          for before, after in replacements:
+              if before in s:
+                  s = s.replace(before, after, 1)
+              elif after not in s:
+                  raise SystemExit(f"Expected recent-tabs source pattern missing: {before}")
+          p.write_text(s)
+          print("Applied colorful matte recent-tabs header styling from the uploaded source.")
+          PY
       - name: Set up Gradle
         if: env.USE_WRAPPER != 'true'
         uses: gradle/actions/setup-gradle@v4
