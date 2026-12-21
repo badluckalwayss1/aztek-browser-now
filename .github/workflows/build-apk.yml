@@ -23,20 +23,34 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Extract and locate Android project
+      - name: Extract nested source archives and locate Android project
         id: project
         shell: bash
         run: |
+          mkdir -p source
           unzip -q "Aztek-Browser-my-source.zip" -d source
-          echo "Extracted archive tree:"
-          find source -maxdepth 5 -type f | head -250
+
+          # The uploaded package contains a second ZIP with the actual Android project.
+          for archive in $(find source -type f -name '*.zip' -print); do
+            destination="${archive%.zip}.unpacked"
+            if [ ! -d "$destination" ]; then
+              echo "Extracting nested archive: $archive"
+              mkdir -p "$destination"
+              unzip -oq "$archive" -d "$destination"
+            fi
+          done
+
+          echo "Extracted project files:"
+          find source -maxdepth 7 -type f | head -300
 
           PROJECT_FILE="$(find source -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
             PROJECT_FILE="$(find source -type f \\( -name build.gradle -o -name build.gradle.kts \\) -print -quit)"
           fi
           if [ -z "$PROJECT_FILE" ]; then
-            echo "::error::No Gradle Android project found (settings.gradle[.kts] or build.gradle[.kts])."
+            echo "::error::No Gradle project found after extracting the nested source ZIP."
+            echo "ZIP files found:"
+            find source -type f -name '*.zip' -print
             exit 1
           fi
 
@@ -53,13 +67,12 @@ jobs:
             PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
             VERSION=""
             if [ -f "$PROPERTIES" ]; then
-              URL="$(sed -n 's/^distributionUrl=.*gradle-\\([^\\/-]*\\)-.*$/\\1/p' "$PROPERTIES" | tr -d '\\\\r')"
-              VERSION="$URL"
+              VERSION="$(sed -nE 's#.*gradle-([0-9][^/-]*)-(all|bin)\\.zip.*#\\1#p' "$PROPERTIES" | head -1)"
             fi
             if [ -z "$VERSION" ]; then VERSION="8.7"; fi
             echo "USE_WRAPPER=false" >> "$GITHUB_ENV"
             echo "gradle-version=$VERSION" >> "$GITHUB_OUTPUT"
-            echo "No gradlew script found; using Gradle $VERSION from setup-gradle."
+            echo "No gradlew script found; using Gradle $VERSION."
           fi
 
       - name: Set up Gradle
