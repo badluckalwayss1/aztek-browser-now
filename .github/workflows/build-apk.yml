@@ -1,0 +1,52 @@
+name: Build AZTEK Browser APK
+
+on:
+  push:
+    paths:
+      - ".github/workflows/build-apk.yml"
+      - "Aztek-Browser-my-source.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Extract Android project
+        shell: bash
+        run: |
+          unzip -q "Aztek-Browser-my-source.zip" -d source
+          echo "Archive contents:"
+          find source -maxdepth 4 -type f | head -200
+          WRAPPER="$(find source -type f -name gradlew -print -quit)"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::No Gradle wrapper (gradlew) found in uploaded source archive."
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          chmod +x "$WRAPPER"
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Publish APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AZTEK-Browser-debug-apk
+          path: |
+            ${{ env.PROJECT_DIR }}/**/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
