@@ -2,9 +2,7 @@ name: Build AZTEK Browser APK from uploaded source
 
 on:
   push:
-    paths:
-      - "AZTEK-Browser-colorful-recent-tabs-source-2.zip"
-      - ".github/workflows/build-apk.yml"
+    branches: [main]
   workflow_dispatch:
 
 permissions:
