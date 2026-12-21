@@ -60,7 +60,6 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path("app/src/main/java/com/azktek/browser/MainActivity.kt")
           s = p.read_text()
           lines = s.splitlines()
@@ -70,15 +69,15 @@ jobs:
               if "searchGlow.setOnClickListener" in line and "showSearchOverlay" in line:
                   print(f"Found search click handler at line {i+1}: {line.strip()}")
                   lines[i] = line.replace("animateTap(this)", "animateTap(searchGlow)")
-                  click_fixed = True
-              if re.search(r"override\\s+fun\\s+onDraw\\s*\\(\\s*canvas\\s*\\)", line):
+                  click_fixed = "animateTap(searchGlow)" in lines[i]
+              if "override fun onDraw(canvas)" in line:
                   print(f"Found onDraw declaration at line {i+1}: {line.strip()}")
-                  lines[i] = re.sub(r"onDraw\\s*\\(\\s*canvas\\s*\\)", "onDraw(canvas: android.graphics.Canvas)", line)
-                  draw_fixed = True
+                  lines[i] = line.replace("override fun onDraw(canvas)", "override fun onDraw(canvas: android.graphics.Canvas)")
+                  draw_fixed = "android.graphics.Canvas" in lines[i]
           if not click_fixed or not draw_fixed:
-              print("\\n".join(f"{i+1}: {line}" for i,line in enumerate(lines) if "searchGlow" in line or "onDraw" in line))
+              print("\n".join(f"{i+1}: {line}" for i,line in enumerate(lines) if "searchGlow" in line or "onDraw" in line))
               raise SystemExit(f"Patch target missing: click={click_fixed}, onDraw={draw_fixed}")
-          p.write_text("\\n".join(lines) + "\\n")
+          p.write_text("\n".join(lines) + "\n")
           print("Both Kotlin compile fixes applied.")
           PY
       - name: Set up Gradle
