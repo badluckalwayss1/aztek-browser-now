@@ -30,7 +30,6 @@ jobs:
           mkdir -p source
           unzip -q "Aztek-Browser-my-source.zip" -d source
 
-          # Unpack the source archives shipped inside the uploaded bundle.
           while IFS= read -r -d '' archive; do
             destination="${archive%.zip}.unpacked"
             if [ ! -d "$destination" ]; then
@@ -39,7 +38,6 @@ jobs:
             fi
           done < <(find source -type f -name '*.zip' -print0)
 
-          # Prefer the dddddd source package; fall back to any Gradle Android project.
           PROJECT_FILE="$(find source -type f -path '*AZKTEK-Browser-dddddd.unpacked*/settings.gradle.kts' -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
             PROJECT_FILE="$(find source -type f -name settings.gradle.kts -print -quit)"
@@ -56,7 +54,6 @@ jobs:
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project directory: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
 
           WRAPPER="$PROJECT_DIR/gradlew"
           if [ -f "$WRAPPER" ]; then
@@ -69,10 +66,13 @@ jobs:
             if [ -f "$PROPERTIES" ]; then
               VERSION="$(sed -nE 's#.*gradle-([0-9][^/-]*)-(all|bin)\\.zip.*#\\1#p' "$PROPERTIES" | head -1)"
             fi
-            if [ -z "$VERSION" ]; then VERSION="8.7"; fi
+            # Android Gradle Plugin in this source requires Gradle 8.9 or newer.
+            if [ -z "$VERSION" ] || [ "$(printf '%s\\n' "$VERSION" "8.9" | sort -V | head -1)" != "8.9" ]; then
+              VERSION="8.9"
+            fi
             echo "USE_WRAPPER=false" >> "$GITHUB_ENV"
             echo "gradle-version=$VERSION" >> "$GITHUB_OUTPUT"
-            echo "No gradlew script found; using Gradle $VERSION."
+            echo "Using Gradle $VERSION."
           fi
 
       - name: Set up Gradle
